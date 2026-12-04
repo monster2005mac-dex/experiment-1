@@ -3,84 +3,259 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESP32-C3 MPU6500 Live Dashboard</title>
+  <title>EMO Monster — Web Controller</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0b1120; color: #f1f5f9; margin: 0; padding: 2rem; display: flex; justify-content: center; }
-    .container { max-width: 640px; width: 100%; }
-    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
-    .pill { padding: 4px 12px; border-radius: 999px; font-size: 13px; background: #dc2626; font-weight: 600; }
-    .pill.online { background: #16a34a; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem; }
-    .card { background: #1e293b; padding: 1.25rem; border-radius: 12px; border: 1px solid #334155; }
-    .card h3 { margin: 0 0 0.75rem 0; font-size: 14px; color: #94a3b8; text-transform: uppercase; }
-    .row { display: flex; justify-content: space-between; font-size: 1.35rem; font-weight: 700; margin: 0.4rem 0; font-variant-numeric: tabular-nums; }
-    .controls { display: flex; gap: 0.75rem; }
-    button { flex: 1; padding: 12px; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
-    button:hover { background: #1d4ed8; }
-    button.secondary { background: #334155; }
+    :root {
+      --bg: #090d16;
+      --card: #121a2b;
+      --border: #22304d;
+      --accent: #38bdf8;
+      --accent-dim: #0284c7;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.5rem;
+      display: flex;
+      justify-content: center;
+    }
+    .app { max-width: 760px; width: 100%; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.25rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.4rem; letter-spacing: 0.5px; }
+    .badge {
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #ef4444;
+    }
+    .badge.online { background: #22c55e; color: #052e16; }
+
+    /* Live OLED Preview Box */
+    .visor {
+      background: #000;
+      border: 2px solid var(--accent);
+      border-radius: 14px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 1.25rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 0 25px rgba(56, 189, 248, 0.15);
+    }
+    .visor-info { font-size: 0.9rem; color: var(--muted); line-height: 1.6; }
+    .visor-info strong { color: var(--accent); }
+    .log-box {
+      font-family: ui-monospace, monospace;
+      font-size: 0.85rem;
+      background: #0f172a;
+      padding: 0.6rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      color: #7dd3fc;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+    .card h2 {
+      margin: 0 0 0.85rem 0;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.55rem;
+    }
+    button {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 0.65rem 0.75rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: var(--accent-dim); border-color: var(--accent); }
+    button:active { transform: scale(0.97); }
+    button.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+
+    /* D-Pad */
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.45rem;
+    }
+    .dpad .empty { visibility: hidden; }
+
+    /* Command bar */
+    .cmd-bar {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: 1rem;
+    }
+    input {
+      flex: 1;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.9rem;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <h2>ESP32-C3 + MPU6500</h2>
-      <span id="status" class="pill">Connecting...</span>
+  <div class="app">
+    <header>
+      <h1>EMO "Monster" Controller</h1>
+      <span id="conn-badge" class="badge">Connecting...</span>
+    </header>
+
+    <div class="visor">
+      <div class="visor-info">
+        Mood: <strong id="st-mood">--</strong> &nbsp;|&nbsp;
+        Look: <strong id="st-pos">--</strong> &nbsp;|&nbsp;
+        Eyes: <strong id="st-eyes">--</strong><br />
+        Curiosity: <strong id="st-cur">--</strong> &nbsp;|&nbsp;
+        Auto-Mode: <strong id="st-auto">--</strong> &nbsp;|&nbsp;
+        Uptime: <strong id="st-up">0s</strong>
+      </div>
+      <div class="log-box" id="st-log">Waiting for board...</div>
     </div>
 
     <div class="grid">
+      <!-- MOODS -->
       <div class="card">
-        <h3>Accelerometer (g)</h3>
-        <div class="row"><span>X</span><span id="ax">0.00</span></div>
-        <div class="row"><span>Y</span><span id="ay">0.00</span></div>
-        <div class="row"><span>Z</span><span id="az">0.00</span></div>
+        <h2>Moods</h2>
+        <div class="btn-grid">
+          <button onclick="sendCmd('normal')">Normal</button>
+          <button onclick="sendCmd('happy')">Happy</button>
+          <button onclick="sendCmd('tired')">Tired</button>
+          <button onclick="sendCmd('angry')">Angry</button>
+          <button style="grid-column: span 2;" onclick="sendCmd('curious')">Curiosity Mode</button>
+        </div>
       </div>
+
+      <!-- ANIMATIONS -->
       <div class="card">
-        <h3>Gyroscope (°/s)</h3>
-        <div class="row"><span>X</span><span id="gx">0.0</span></div>
-        <div class="row"><span>Y</span><span id="gy">0.0</span></div>
-        <div class="row"><span>Z</span><span id="gz">0.0</span></div>
+        <h2>Animations</h2>
+        <div class="btn-grid">
+          <button onclick="sendCmd('blink')">Blink</button>
+          <button onclick="sendCmd('laugh')">Laugh</button>
+          <button onclick="sendCmd('surprise')">Surprise</button>
+          <button onclick="sendCmd('confused')">Confused</button>
+        </div>
+      </div>
+
+      <!-- EYE POSITION -->
+      <div class="card">
+        <h2>Eye Direction</h2>
+        <div class="dpad">
+          <div class="empty"></div>
+          <button onclick="sendCmd('up')">▲ Up</button>
+          <div class="empty"></div>
+          <button onclick="sendCmd('left')">◀ Left</button>
+          <button onclick="sendCmd('center')">● Mid</button>
+          <button onclick="sendCmd('right')">Right ▶</button>
+          <div class="empty"></div>
+          <button onclick="sendCmd('down')">▼ Down</button>
+          <div class="empty"></div>
+        </div>
+      </div>
+
+      <!-- POWER & SYSTEM -->
+      <div class="card">
+        <h2>Eye & System Controls</h2>
+        <div class="btn-grid">
+          <button onclick="sendCmd('open')">Open Eyes</button>
+          <button onclick="sendCmd('close')">Close Eyes</button>
+          <button onclick="sendCmd('autoon')">Auto ON</button>
+          <button onclick="sendCmd('autooff')">Auto OFF</button>
+          <button onclick="sendCmd('status')">Refresh Status</button>
+          <button onclick="sendCmd('reset')">Reset All</button>
+        </div>
       </div>
     </div>
 
     <div class="card">
-      <h3>OLED Screen Mode (Current: <span id="oled-mode">--</span>)</h3>
-      <div class="controls">
-        <button onclick="setMode('ACCEL')">Show Accel</button>
-        <button onclick="setMode('GYRO')">Show Gyro</button>
-        <button class="secondary" onclick="setMode('AUTO')">Auto Cycle</button>
+      <h2>Direct Terminal Command</h2>
+      <div class="cmd-bar">
+        <input id="cmd-input" type="text" placeholder="Type command (e.g. happy, laugh, left, reset)..." onkeydown="if(event.key==='Enter') sendCustom()" />
+        <button onclick="sendCustom()">Send</button>
       </div>
     </div>
   </div>
 
   <script>
-    const topicData    = "esp32c3_supermini/abyakta_mpu6500/data";
-    const topicControl = "esp32c3_supermini/abyakta_mpu6500/control";
+    const topicCmd    = "esp32c3_supermini/monster_emo/cmd";
+    const topicStatus = "esp32c3_supermini/monster_emo/status";
 
     const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
 
     client.on("connect", () => {
-      const el = document.getElementById("status");
-      el.textContent = "Live Connected";
-      el.classList.add("online");
-      client.subscribe(topicData);
+      const badge = document.getElementById("conn-badge");
+      badge.textContent = "HiveMQ Online";
+      badge.classList.add("online");
+      client.subscribe(topicStatus);
+      sendCmd("status");
     });
 
     client.on("message", (topic, payload) => {
-      if (topic !== topicData) return;
-      const d = JSON.parse(payload.toString());
-      document.getElementById("ax").textContent = d.ax.toFixed(2);
-      document.getElementById("ay").textContent = d.ay.toFixed(2);
-      document.getElementById("az").textContent = d.az.toFixed(2);
-      document.getElementById("gx").textContent = d.gx.toFixed(1);
-      document.getElementById("gy").textContent = d.gy.toFixed(1);
-      document.getElementById("gz").textContent = d.gz.toFixed(1);
-      document.getElementById("oled-mode").textContent = d.page;
+      if (topic !== topicStatus) return;
+      try {
+        const d = JSON.parse(payload.toString());
+        document.getElementById("st-mood").textContent = d.mood;
+        document.getElementById("st-pos").textContent  = d.pos;
+        document.getElementById("st-eyes").textContent = d.eyesOpen ? "OPEN" : "CLOSED";
+        document.getElementById("st-cur").textContent  = d.curiosity ? "ON" : "OFF";
+        document.getElementById("st-auto").textContent = d.autoMode ? "ON" : "OFF";
+        document.getElementById("st-up").textContent   = d.uptime + "s";
+        document.getElementById("st-log").textContent  = d.log;
+      } catch (e) {
+        console.error("Invalid JSON:", e);
+      }
     });
 
-    function setMode(mode) {
+    function sendCmd(cmd) {
       if (client.connected) {
-        client.publish(topicControl, mode);
+        client.publish(topicCmd, cmd);
+      }
+    }
+
+    function sendCustom() {
+      const input = document.getElementById("cmd-input");
+      const val = input.value.trim();
+      if (val) {
+        sendCmd(val);
+        input.value = "";
       }
     }
   </script>
