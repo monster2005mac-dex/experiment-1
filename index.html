@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32-C3 MPU6500 Live Dashboard</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b1120; color: #f1f5f9; margin: 0; padding: 2rem; display: flex; justify-content: center; }
+    .container { max-width: 640px; width: 100%; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+    .pill { padding: 4px 12px; border-radius: 999px; font-size: 13px; background: #dc2626; font-weight: 600; }
+    .pill.online { background: #16a34a; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.5rem; }
+    .card { background: #1e293b; padding: 1.25rem; border-radius: 12px; border: 1px solid #334155; }
+    .card h3 { margin: 0 0 0.75rem 0; font-size: 14px; color: #94a3b8; text-transform: uppercase; }
+    .row { display: flex; justify-content: space-between; font-size: 1.35rem; font-weight: 700; margin: 0.4rem 0; font-variant-numeric: tabular-nums; }
+    .controls { display: flex; gap: 0.75rem; }
+    button { flex: 1; padding: 12px; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #334155; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>ESP32-C3 + MPU6500</h2>
+      <span id="status" class="pill">Connecting...</span>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Accelerometer (g)</h3>
+        <div class="row"><span>X</span><span id="ax">0.00</span></div>
+        <div class="row"><span>Y</span><span id="ay">0.00</span></div>
+        <div class="row"><span>Z</span><span id="az">0.00</span></div>
+      </div>
+      <div class="card">
+        <h3>Gyroscope (°/s)</h3>
+        <div class="row"><span>X</span><span id="gx">0.0</span></div>
+        <div class="row"><span>Y</span><span id="gy">0.0</span></div>
+        <div class="row"><span>Z</span><span id="gz">0.0</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>OLED Screen Mode (Current: <span id="oled-mode">--</span>)</h3>
+      <div class="controls">
+        <button onclick="setMode('ACCEL')">Show Accel</button>
+        <button onclick="setMode('GYRO')">Show Gyro</button>
+        <button class="secondary" onclick="setMode('AUTO')">Auto Cycle</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const topicData    = "esp32c3_supermini/abyakta_mpu6500/data";
+    const topicControl = "esp32c3_supermini/abyakta_mpu6500/control";
+
+    const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
+
+    client.on("connect", () => {
+      const el = document.getElementById("status");
+      el.textContent = "Live Connected";
+      el.classList.add("online");
+      client.subscribe(topicData);
+    });
+
+    client.on("message", (topic, payload) => {
+      if (topic !== topicData) return;
+      const d = JSON.parse(payload.toString());
+      document.getElementById("ax").textContent = d.ax.toFixed(2);
+      document.getElementById("ay").textContent = d.ay.toFixed(2);
+      document.getElementById("az").textContent = d.az.toFixed(2);
+      document.getElementById("gx").textContent = d.gx.toFixed(1);
+      document.getElementById("gy").textContent = d.gy.toFixed(1);
+      document.getElementById("gz").textContent = d.gz.toFixed(1);
+      document.getElementById("oled-mode").textContent = d.page;
+    });
+
+    function setMode(mode) {
+      if (client.connected) {
+        client.publish(topicControl, mode);
+      }
+    }
+  </script>
+</body>
+</html>
