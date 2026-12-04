@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EMO Monster — Web Controller</title>
+  <title>EMO Monster Pro + MPU6500 — Web Dashboard</title>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -25,7 +25,7 @@
       display: flex;
       justify-content: center;
     }
-    .app { max-width: 760px; width: 100%; }
+    .app { max-width: 840px; width: 100%; }
     header {
       display: flex;
       justify-content: space-between;
@@ -34,7 +34,7 @@
       padding-bottom: 1rem;
       border-bottom: 1px solid var(--border);
     }
-    h1 { margin: 0; font-size: 1.4rem; letter-spacing: 0.5px; }
+    h1 { margin: 0; font-size: 1.35rem; }
     .badge {
       padding: 5px 12px;
       border-radius: 999px;
@@ -44,7 +44,6 @@
     }
     .badge.online { background: #22c55e; color: #052e16; }
 
-    /* Live OLED Preview Box */
     .visor {
       background: #000;
       border: 2px solid var(--accent);
@@ -52,11 +51,12 @@
       padding: 1rem 1.25rem;
       margin-bottom: 1.25rem;
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      box-shadow: 0 0 25px rgba(56, 189, 248, 0.15);
+      gap: 0.75rem;
     }
-    .visor-info { font-size: 0.9rem; color: var(--muted); line-height: 1.6; }
+    .visor-info { font-size: 0.9rem; color: var(--muted); line-height: 1.65; }
     .visor-info strong { color: var(--accent); }
     .log-box {
       font-family: ui-monospace, monospace;
@@ -70,7 +70,7 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
       gap: 1rem;
       margin-bottom: 1rem;
     }
@@ -79,7 +79,9 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 1rem;
+      margin-bottom: 1rem;
     }
+    .grid .card { margin-bottom: 0; }
     .card h2 {
       margin: 0 0 0.85rem 0;
       font-size: 0.8rem;
@@ -101,13 +103,9 @@
       font-size: 0.9rem;
       font-weight: 600;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
     button:hover { background: var(--accent-dim); border-color: var(--accent); }
-    button:active { transform: scale(0.97); }
-    button.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
 
-    /* D-Pad */
     .dpad {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -115,12 +113,16 @@
     }
     .dpad .empty { visibility: hidden; }
 
-    /* Command bar */
-    .cmd-bar {
+    .sensor-row {
       display: flex;
-      gap: 0.5rem;
-      margin-top: 1rem;
+      justify-content: space-between;
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin: 0.35rem 0;
+      font-variant-numeric: tabular-nums;
     }
+
+    .cmd-bar { display: flex; gap: 0.5rem; margin-bottom: 0.85rem; }
     input {
       flex: 1;
       background: #0f172a;
@@ -130,12 +132,44 @@
       color: var(--text);
       font-size: 0.95rem;
     }
+    .cmd-ref {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.45rem 0.8rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+    }
+    .cmd-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.2rem 0;
+    }
+    .cmd-chip {
+      font-family: ui-monospace, monospace;
+      background: #1e293b;
+      color: #7dd3fc;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 0.12rem 0.4rem;
+      cursor: pointer;
+      font-size: 0.78rem;
+    }
+    .cmd-chip:hover {
+      background: var(--accent-dim);
+      color: #fff;
+      border-color: var(--accent);
+    }
   </style>
 </head>
 <body>
   <div class="app">
     <header>
-      <h1>EMO "Monster" Controller</h1>
+      <h1>EMO "Monster" Pro + MPU6500</h1>
       <span id="conn-badge" class="badge">Connecting...</span>
     </header>
 
@@ -145,14 +179,29 @@
         Look: <strong id="st-pos">--</strong> &nbsp;|&nbsp;
         Eyes: <strong id="st-eyes">--</strong><br />
         Curiosity: <strong id="st-cur">--</strong> &nbsp;|&nbsp;
-        Auto-Mode: <strong id="st-auto">--</strong> &nbsp;|&nbsp;
-        Uptime: <strong id="st-up">0s</strong>
+        Auto: <strong id="st-auto">--</strong> &nbsp;|&nbsp;
+        Motion: <strong id="st-mot">--</strong> &nbsp;|&nbsp;
+        MPU6500: <strong id="st-mpu">--</strong> &nbsp;|&nbsp;
+        Drop: <strong id="st-fall">NONE</strong>
       </div>
       <div class="log-box" id="st-log">Waiting for board...</div>
     </div>
 
     <div class="grid">
-      <!-- MOODS -->
+      <div class="card">
+        <h2>Accelerometer (g)</h2>
+        <div class="sensor-row"><span>X</span><span id="ax">0.00</span></div>
+        <div class="sensor-row"><span>Y</span><span id="ay">0.00</span></div>
+        <div class="sensor-row"><span>Z</span><span id="az">0.00</span></div>
+      </div>
+
+      <div class="card">
+        <h2>Gyroscope (°/s)</h2>
+        <div class="sensor-row"><span>X</span><span id="gx">0.0</span></div>
+        <div class="sensor-row"><span>Y</span><span id="gy">0.0</span></div>
+        <div class="sensor-row"><span>Z</span><span id="gz">0.0</span></div>
+      </div>
+
       <div class="card">
         <h2>Moods</h2>
         <div class="btn-grid">
@@ -164,7 +213,6 @@
         </div>
       </div>
 
-      <!-- ANIMATIONS -->
       <div class="card">
         <h2>Animations</h2>
         <div class="btn-grid">
@@ -175,7 +223,6 @@
         </div>
       </div>
 
-      <!-- EYE POSITION -->
       <div class="card">
         <h2>Eye Direction</h2>
         <div class="dpad">
@@ -191,32 +238,70 @@
         </div>
       </div>
 
-      <!-- POWER & SYSTEM -->
       <div class="card">
-        <h2>Eye & System Controls</h2>
+        <h2>Eye & Sensor Controls</h2>
         <div class="btn-grid">
           <button onclick="sendCmd('open')">Open Eyes</button>
           <button onclick="sendCmd('close')">Close Eyes</button>
           <button onclick="sendCmd('autoon')">Auto ON</button>
           <button onclick="sendCmd('autooff')">Auto OFF</button>
-          <button onclick="sendCmd('status')">Refresh Status</button>
+          <button onclick="sendCmd('motionon')">Motion ON</button>
+          <button onclick="sendCmd('motionoff')">Motion OFF</button>
+          <button onclick="sendCmd('dropreset')">Clear Drop</button>
           <button onclick="sendCmd('reset')">Reset All</button>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <h2>Direct Terminal Command</h2>
+      <h2>Direct Terminal Command & Supported Commands</h2>
       <div class="cmd-bar">
-        <input id="cmd-input" type="text" placeholder="Type command (e.g. happy, laugh, left, reset)..." onkeydown="if(event.key==='Enter') sendCustom()" />
+        <input id="cmd-input" type="text" placeholder="Type command (e.g. happy, laugh, motionoff, dropreset, reset)..." onkeydown="if(event.key==='Enter') sendCustom()" />
         <button onclick="sendCustom()">Send</button>
       </div>
+      <div class="cmd-ref" id="cmd-ref"></div>
     </div>
   </div>
 
   <script>
-    const topicCmd    = "esp32c3_supermini/monster_emo/cmd";
-    const topicStatus = "esp32c3_supermini/monster_emo/status";
+    const topicCmd       = "esp32c3_supermini/monster_emo/cmd";
+    const topicStatus    = "esp32c3_supermini/monster_emo/status";
+    const topicTelemetry = "esp32c3_supermini/monster_emo/mpu6500";
+
+    const commands = [
+      ["normal (n)", "Default eyes"],
+      ["happy (h)", "Happy mood"],
+      ["tired (t)", "Tired mood"],
+      ["angry (a)", "Angry mood"],
+      ["curious (cu)", "Curiosity mode"],
+      ["blink (b)", "Blink once"],
+      ["laugh (l)", "Laugh anim"],
+      ["surprise (s)", "Surprise anim"],
+      ["confused (co)", "Confused anim"],
+      ["open (o)", "Open eyes"],
+      ["close (c)", "Close eyes"],
+      ["up (u)", "Look up"],
+      ["down (d)", "Look down"],
+      ["left (le)", "Look left"],
+      ["right (ri)", "Look right"],
+      ["center (mid)", "Look center"],
+      ["autoon", "Auto mode ON"],
+      ["autooff", "Auto mode OFF"],
+      ["motionon", "MPU6500 react ON"],
+      ["motionoff", "MPU6500 react OFF"],
+      ["dropreset", "Clear drop flag"],
+      ["status (st)", "Refresh status"],
+      ["reset", "Reset defaults"]
+    ];
+
+    const refEl = document.getElementById("cmd-ref");
+    commands.forEach(([cmd, desc]) => {
+      const cleanCmd = cmd.split(" ")[0];
+      const row = document.createElement("div");
+      row.className = "cmd-item";
+      row.innerHTML = `<span class="cmd-chip" onclick="useCmd('${cleanCmd}')">${cmd}</span><span>${desc}</span>`;
+      refEl.appendChild(row);
+    });
 
     const client = mqtt.connect("wss://broker.hivemq.com:8884/mqtt");
 
@@ -225,24 +310,49 @@
       badge.textContent = "HiveMQ Online";
       badge.classList.add("online");
       client.subscribe(topicStatus);
+      client.subscribe(topicTelemetry);
       sendCmd("status");
     });
 
     client.on("message", (topic, payload) => {
-      if (topic !== topicStatus) return;
       try {
         const d = JSON.parse(payload.toString());
-        document.getElementById("st-mood").textContent = d.mood;
-        document.getElementById("st-pos").textContent  = d.pos;
-        document.getElementById("st-eyes").textContent = d.eyesOpen ? "OPEN" : "CLOSED";
-        document.getElementById("st-cur").textContent  = d.curiosity ? "ON" : "OFF";
-        document.getElementById("st-auto").textContent = d.autoMode ? "ON" : "OFF";
-        document.getElementById("st-up").textContent   = d.uptime + "s";
-        document.getElementById("st-log").textContent  = d.log;
+        if (topic === topicStatus) {
+          document.getElementById("st-mood").textContent = d.mood;
+          document.getElementById("st-pos").textContent  = d.pos;
+          document.getElementById("st-eyes").textContent = d.eyesOpen ? "OPEN" : "CLOSED";
+          document.getElementById("st-cur").textContent  = d.curiosity ? "ON" : "OFF";
+          document.getElementById("st-auto").textContent = d.autoMode ? "ON" : "OFF";
+          document.getElementById("st-mot").textContent  = d.motionReact ? "ON" : "OFF";
+          document.getElementById("st-mpu").textContent  = d.mpuReady ? "OK" : "ERR";
+          document.getElementById("st-log").textContent  = d.log;
+        } else if (topic === topicTelemetry) {
+          document.getElementById("ax").textContent = d.ax.toFixed(2);
+          document.getElementById("ay").textContent = d.ay.toFixed(2);
+          document.getElementById("az").textContent = d.az.toFixed(2);
+          document.getElementById("gx").textContent = d.gx.toFixed(1);
+          document.getElementById("gy").textContent = d.gy.toFixed(1);
+          document.getElementById("gz").textContent = d.gz.toFixed(1);
+
+          if (d.freeFall) {
+            const fallEl = document.getElementById("st-fall");
+            fallEl.textContent = "DETECTED!";
+            fallEl.style.color = "#f87171";
+            setTimeout(() => {
+              fallEl.textContent = "NONE";
+              fallEl.style.color = "#38bdf8";
+            }, 3000);
+          }
+        }
       } catch (e) {
-        console.error("Invalid JSON:", e);
+        console.error("JSON error:", e);
       }
     });
+
+    function useCmd(cmd) {
+      document.getElementById("cmd-input").value = cmd;
+      sendCmd(cmd);
+    }
 
     function sendCmd(cmd) {
       if (client.connected) {
